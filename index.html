@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OPC UA Cloud Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #141414;
+    --panel: #1e1e1e;
+    --panel-border: #2a2a2a;
+    --accent: #00bfff;
+    --good: #00cc66;
+    --bad: #ff5555;
+    --muted: #888888;
+    --text: #f5f5f5;
+    --text-dim: #aaaaaa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, sans-serif;
+    min-height: 100vh;
+    padding: 32px 20px 60px;
+  }
+  header {
+    max-width: 960px;
+    margin: 0 auto 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--panel-border);
+    padding-bottom: 18px;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    margin: 0;
+  }
+  h1 span { color: var(--accent); }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s ease;
+  }
+  .dot.on {
+    background: var(--good);
+    box-shadow: 0 0 8px var(--good);
+    animation: pulse 2s infinite ease-in-out;
+  }
+  .dot.off {
+    background: var(--bad);
+    box-shadow: 0 0 8px var(--bad);
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  main { max-width: 960px; margin: 0 auto; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 20px 22px;
+  }
+  .card-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+  }
+  .card-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 32px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 12px;
+  }
+  .card-value.motor-on { color: var(--good); }
+  .card-value.motor-off { color: var(--bad); }
+  .card-meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    border-top: 1px solid var(--panel-border);
+    padding-top: 10px;
+  }
+  .chart-panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 20px 22px;
+  }
+  .chart-panel .card-label { margin-bottom: 16px; }
+  canvas { width: 100%; height: 220px; display: block; }
+  .error-banner {
+    display: none;
+    background: rgba(255, 85, 85, 0.1);
+    border: 1px solid var(--bad);
+    color: var(--bad);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    margin-bottom: 20px;
+  }
+  footer {
+    max-width: 960px;
+    margin: 28px auto 0;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>OPC UA <span>Cloud Monitor</span></h1>
+  <div class="live">
+    <span id="liveDot" class="dot"></span>
+    <span id="liveText">verbinde...</span>
+  </div>
+</header>
+
+<main>
+  <div id="errorBanner" class="error-banner"></div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-label">Temperatur</div>
+      <div id="tempValue" class="card-value">-- °C</div>
+      <div class="card-meta"><span id="tempTime">--</span><span>rTemperatur</span></div>
+    </div>
+    <div class="card">
+      <div class="card-label">Drehzahl</div>
+      <div id="drehValue" class="card-value">-- RPM</div>
+      <div class="card-meta"><span id="drehTime">--</span><span>iDrehzahl</span></div>
+    </div>
+    <div class="card">
+      <div class="card-label">Motor</div>
+      <div id="motorValue" class="card-value">--</div>
+      <div class="card-meta"><span id="motorTime">--</span><span>bMotorAn</span></div>
+    </div>
+  </div>
+
+  <div class="chart-panel">
+    <div class="card-label">Temperaturverlauf</div>
+    <canvas id="chart"></canvas>
+  </div>
+</main>
+
+<footer>Datenquelle: ThingSpeak Channel · Aktualisierung alle 20s</footer>
+
+<script>
+// ---- Konfiguration ----
+const CHANNEL_ID = "3421096";
+const READ_API_KEY = "A4ZVSV3C9OBB7LP4"; // nur noetig falls Channel privat, sonst leer lassen
+const POLL_INTERVAL_MS = 20000;
+const HISTORY_POINTS = 20;
+
+const dot = document.getElementById('liveDot');
+const liveText = document.getElementById('liveText');
+const errorBanner = document.getElementById('errorBanner');
+
+function setLive(ok, msg) {
+  dot.className = 'dot ' + (ok ? 'on' : 'off');
+  liveText.textContent = msg;
+}
+
+function showError(msg) {
+  errorBanner.style.display = 'block';
+  errorBanner.textContent = msg;
+}
+function clearError() {
+  errorBanner.style.display = 'none';
+}
+
+function formatTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleTimeString('de-DE');
+}
+
+function updateCards(feed) {
+  document.getElementById('tempValue').textContent =
+    feed.field1 !== null ? parseFloat(feed.field1).toFixed(1) + ' °C' : '-- °C';
+  document.getElementById('tempTime').textContent = formatTime(feed.created_at);
+
+  document.getElementById('drehValue').textContent =
+    feed.field2 !== null ? feed.field2 + ' RPM' : '-- RPM';
+  document.getElementById('drehTime').textContent = formatTime(feed.created_at);
+
+  const motorEl = document.getElementById('motorValue');
+  const motorOn = feed.field3 === '1' || feed.field3 === 1;
+  motorEl.textContent = motorOn ? 'AN' : 'AUS';
+  motorEl.className = 'card-value ' + (motorOn ? 'motor-on' : 'motor-off');
+  document.getElementById('motorTime').textContent = formatTime(feed.created_at);
+}
+
+function drawChart(feeds) {
+  const canvas = document.getElementById('chart');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const w = rect.width, h = rect.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const values = feeds.map(f => parseFloat(f.field1)).filter(v => !isNaN(v));
+  if (values.length < 2) return;
+
+  const min = Math.min(...values), max = Math.max(...values);
+  const pad = 24;
+  const range = (max - min) || 1;
+
+  // Gitterlinien
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const y = pad + (h - 2 * pad) * (i / 3);
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(w - pad, y);
+    ctx.stroke();
+  }
+
+  // Linie
+  ctx.strokeStyle = '#00bfff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  values.forEach((v, i) => {
+    const x = pad + (w - 2 * pad) * (i / (values.length - 1));
+    const y = h - pad - (h - 2 * pad) * ((v - min) / range);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Punkte
+  ctx.fillStyle = '#00bfff';
+  values.forEach((v, i) => {
+    const x = pad + (w - 2 * pad) * (i / (values.length - 1));
+    const y = h - pad - (h - 2 * pad) * ((v - min) / range);
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+async function poll() {
+  try {
+    const keyParam = READ_API_KEY ? `&api_key=${READ_API_KEY}` : '';
+    const url = `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=${HISTORY_POINTS}${keyParam}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!data.feeds || data.feeds.length === 0) throw new Error('Keine Daten im Channel');
+
+    const latest = data.feeds[data.feeds.length - 1];
+    updateCards(latest);
+    drawChart(data.feeds);
+    setLive(true, 'verbunden · ' + formatTime(latest.created_at));
+    clearError();
+  } catch (err) {
+    setLive(false, 'getrennt');
+    showError('Cloud-Verbindung fehlgeschlagen: ' + err.message);
+  }
+}
+
+poll();
+setInterval(poll, POLL_INTERVAL_MS);
+window.addEventListener('resize', () => poll());
+</script>
+
+</body>
+</html>
